@@ -1,0 +1,368 @@
+import sqlite3
+
+
+class Genre:
+    def __init__(self, id, name, description):
+        self.id = id
+        self.name = name
+        self.description = description
+
+
+class Movie:
+    def __init__(self, id, title, year, duration, rating, genre_id, genre_name=None):
+        self.id = id
+        self.title = title
+        self.year = year
+        self.duration = duration
+        self.rating = rating
+        self.genre_id = genre_id
+        self.genre_name = genre_name
+
+
+class GenreManager:
+    def __init__(self, db_name="cinema.db"):
+        self.db_name = db_name
+    
+    def _get_connection(self):
+        return sqlite3.connect(self.db_name)
+    
+    def create(self, name, description):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("INSERT INTO genres (name, description) VALUES (?, ?)", (name, description))
+            conn.commit()
+            genre_id = cursor.lastrowid
+            conn.close()
+            return self.get_by_id(genre_id)
+        except:
+            conn.close()
+            return None
+    
+    def get_all(self):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM genres ORDER BY id")
+        rows = cursor.fetchall()
+        conn.close()
+        
+        genres = []
+        for row in rows:
+            genre = Genre(row[0], row[1], row[2])
+            genres.append(genre)
+        return genres
+    
+    def get_by_id(self, genre_id):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM genres WHERE id = ?", (genre_id,))
+        row = cursor.fetchone()
+        conn.close()
+        
+        if row:
+            return Genre(row[0], row[1], row[2])
+        return None
+    
+    def get_by_name(self, name):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM genres WHERE name = ?", (name,))
+        row = cursor.fetchone()
+        conn.close()
+        
+        if row:
+            return Genre(row[0], row[1], row[2])
+        return None
+    
+    def update_name(self, genre_id, new_name):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("UPDATE genres SET name = ? WHERE id = ?", (new_name, genre_id))
+        conn.commit()
+        success = cursor.rowcount > 0
+        conn.close()
+        return success
+    
+    def update_description(self, genre_id, new_desc):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("UPDATE genres SET description = ? WHERE id = ?", (new_desc, genre_id))
+        conn.commit()
+        success = cursor.rowcount > 0
+        conn.close()
+        return success
+    
+    def delete_by_id(self, genre_id):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM genres WHERE id = ?", (genre_id,))
+        conn.commit()
+        success = cursor.rowcount > 0
+        conn.close()
+        return success
+    
+    def get_genres_with_movies_count(self):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT g.id, g.name, g.description, COUNT(m.id) as movie_count
+            FROM genres g
+            LEFT JOIN movies m ON g.id = m.genre_id
+            GROUP BY g.id
+            ORDER BY g.id
+        """)
+        rows = cursor.fetchall()
+        conn.close()
+        
+        result = []
+        for row in rows:
+            result.append({
+                'id': row[0],
+                'name': row[1],
+                'description': row[2],
+                'movie_count': row[3]
+            })
+        return result
+
+
+class MovieManager:
+    def __init__(self, db_name="cinema.db"):
+        self.db_name = db_name
+        self._create_tables()
+    
+    def _get_connection(self):
+        return sqlite3.connect(self.db_name)
+    
+    def _create_tables(self):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS genres (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT UNIQUE NOT NULL,
+                description TEXT
+            )
+        """)
+        
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS movies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                year INTEGER,
+                duration INTEGER,
+                rating REAL,
+                genre_id INTEGER,
+                FOREIGN KEY (genre_id) REFERENCES genres (id)
+            )
+        """)
+        
+        conn.commit()
+        conn.close()
+    
+    def create_with_genre_name(self, title, year, duration, rating, genre_name):
+        genre_manager = GenreManager(self.db_name)
+        genre = genre_manager.get_by_name(genre_name)
+        
+        if not genre:
+            genre = genre_manager.create(genre_name, "")
+        
+        if not genre:
+            return None
+        
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO movies (title, year, duration, rating, genre_id)
+            VALUES (?, ?, ?, ?, ?)
+        """, (title, year, duration, rating, genre.id))
+        conn.commit()
+        movie_id = cursor.lastrowid
+        conn.close()
+        
+        return self.get_by_id(movie_id)
+    
+    def get_all_movies(self):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT m.id, m.title, m.year, m.duration, m.rating, m.genre_id, g.name
+            FROM movies m
+            LEFT JOIN genres g ON m.genre_id = g.id
+            ORDER BY m.id
+        """)
+        rows = cursor.fetchall()
+        conn.close()
+        
+        movies = []
+        for row in rows:
+            movie = Movie(row[0], row[1], row[2], row[3], row[4], row[5], row[6])
+            movies.append(movie)
+        return movies
+    
+    def get_by_id(self, movie_id):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT m.id, m.title, m.year, m.duration, m.rating, m.genre_id, g.name
+            FROM movies m
+            LEFT JOIN genres g ON m.genre_id = g.id
+            WHERE m.id = ?
+        """, (movie_id,))
+        row = cursor.fetchone()
+        conn.close()
+        
+        if row:
+            return Movie(row[0], row[1], row[2], row[3], row[4], row[5], row[6])
+        return None
+    
+    def get_by_genre(self, genre_id):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT m.id, m.title, m.year, m.duration, m.rating, m.genre_id, g.name
+            FROM movies m
+            LEFT JOIN genres g ON m.genre_id = g.id
+            WHERE m.genre_id = ?
+        """, (genre_id,))
+        rows = cursor.fetchall()
+        conn.close()
+        
+        movies = []
+        for row in rows:
+            movie = Movie(row[0], row[1], row[2], row[3], row[4], row[5], row[6])
+            movies.append(movie)
+        return movies
+    
+    def update_genre(self, movie_id, new_genre_id):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("UPDATE movies SET genre_id = ? WHERE id = ?", (new_genre_id, movie_id))
+        conn.commit()
+        success = cursor.rowcount > 0
+        conn.close()
+        return success
+    
+    def delete_by_id(self, movie_id):
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM movies WHERE id = ?", (movie_id,))
+        conn.commit()
+        success = cursor.rowcount > 0
+        conn.close()
+        return success
+
+
+class CinemaViewer:
+    def print_header(self, text):
+        print("#" * 50)
+        print(f"== {text} ==")
+        print("#" * 50)
+    
+    def print_genres(self, genres):
+        if not genres:
+            print("Жанры не найдены")
+            return
+        
+        for genre in genres:
+            if isinstance(genre, dict):
+                print(f"ID:{genre['id']} | {genre['name']} | Фильмов: {genre['movie_count']}")
+                if genre['description']:
+                    print(f"    Описание: {genre['description']}")
+            else:
+                print(f"ID:{genre.id} | {genre.name}")
+                if genre.description:
+                    print(f"    Описание: {genre.description}")
+    
+    def print_movies(self, movies):
+        if not movies:
+            print("Фильмы не найдены")
+            return
+        
+        for movie in movies:
+            genre_name = movie.genre_name if movie.genre_name else "Без жанра"
+            print(f"ID:{movie.id} | {movie.title} | {movie.year} | {movie.rating} | {genre_name}")
+    
+    def print_one_movie(self, movie):
+        if movie:
+            genre_name = movie.genre_name if movie.genre_name else "Без жанра"
+            print(f"ID:{movie.id} | {movie.title} | {movie.year} | {movie.duration} мин | {movie.rating} | {genre_name}")
+        else:
+            print("Фильм не найден")
+
+
+if __name__ == "__main__":
+    movie_manager = MovieManager("cinema.db")
+    genre_manager = GenreManager("cinema.db")
+    viewer = CinemaViewer()
+    
+    conn = sqlite3.connect("cinema.db")
+    conn.execute("DROP TABLE IF EXISTS movies")
+    conn.execute("DROP TABLE IF EXISTS genres")
+    conn.close()
+    
+    movie_manager._create_tables()
+    
+    viewer.print_header("СОЗДАНИЕ ЖАНРОВ")
+    genre_manager.create("Боевик", "Захватывающие фильмы с экшеном")
+    genre_manager.create("Фантастика", "Фильмы о будущем и космосе")
+    genre_manager.create("Драма", "Серьезные фильмы о жизни")
+    viewer.print_genres(genre_manager.get_all())
+    print()
+    
+    viewer.print_header("СОЗДАНИЕ ФИЛЬМОВ")
+    movie_manager.create_with_genre_name("Матрица", 1999, 136, 9.0, "Фантастика")
+    movie_manager.create_with_genre_name("Начало", 2010, 148, 8.8, "Боевик")
+    movie_manager.create_with_genre_name("Зеленая книга", 2018, 130, 8.5, "Драма")
+    print("Добавлено 3 фильма\n")
+    
+    viewer.print_header("ВСЕ ФИЛЬМЫ")
+    all_movies = movie_manager.get_all_movies()
+    viewer.print_movies(all_movies)
+    print()
+    
+    viewer.print_header("ЖАНРЫ С КОЛИЧЕСТВОМ ФИЛЬМОВ")
+    genres_with_count = genre_manager.get_genres_with_movies_count()
+    viewer.print_genres(genres_with_count)
+    print()
+    
+    viewer.print_header("ФИЛЬМЫ ЖАНРА 'ФАНТАСТИКА'")
+    fantasy = genre_manager.get_by_name("Фантастика")
+    if fantasy:
+        fantasy_movies = movie_manager.get_by_genre(fantasy.id)
+        viewer.print_movies(fantasy_movies)
+    print()
+    
+    viewer.print_header("ПОИСК ФИЛЬМА ПО ID")
+    movie = movie_manager.get_by_id(1)
+    viewer.print_one_movie(movie)
+    print()
+    
+    viewer.print_header("ИЗМЕНЕНИЕ ЖАНРА ФИЛЬМА")
+    new_genre = genre_manager.get_by_name("Боевик")
+    if new_genre and movie:
+        movie_manager.update_genre(1, new_genre.id)
+        updated_movie = movie_manager.get_by_id(1)
+        print("Жанр фильма 'Матрица' изменен на 'Боевик':")
+        viewer.print_one_movie(updated_movie)
+    print()
+    
+    viewer.print_header("ОБНОВЛЕНИЕ ЖАНРА")
+    genre_manager.update_name(3, "Драма/Биография")
+    genre_manager.update_description(3, "Реальные истории и жизненные драмы")
+    print("Жанр 'Драма' обновлен:")
+    updated_genre = genre_manager.get_by_id(3)
+    viewer.print_genres([updated_genre])
+    print()
+    
+    viewer.print_header("ВСЕ ЖАНРЫ ПОСЛЕ ОБНОВЛЕНИЯ")
+    viewer.print_genres(genre_manager.get_all())
+    print()
+    
+    viewer.print_header("УДАЛЕНИЕ ФИЛЬМА")
+    movie_manager.delete_by_id(2)
+    print("Фильм 'Начало' удален\n")
+    
+    viewer.print_header("ФИНАЛЬНЫЙ СПИСОК ФИЛЬМОВ")
+    final_movies = movie_manager.get_all_movies()
+    viewer.print_movies(final_movies)
